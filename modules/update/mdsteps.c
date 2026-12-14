@@ -1,3 +1,5 @@
+
+
 /*******************************************************************************
 *
 * File mdsteps.c
@@ -47,27 +49,39 @@
 *		   If iop=itu-3, the momentum field is to be updated, using the current
 *		   force field, and the force field is set to zero.
 *		   If iop=itu-2, a copy of the gauge field is saved, the gauge field is
-*		   replaced by exp(eps*frc)*ud, where frc is the current force field, 
+*		   replaced by exp(eps*frc)*ud, where frc is the current force field,
 *		   and the force field is set to zero.
 *		   If iop=itu-1, the momentum field is to be updated, using the current
 *		   force field, the force field is set to zero, and the saved gauge field
 *		   is restored.
-*		   If iop=itu, the gauge field is to be updated, using the current 
-*		   momentum field. 
+*		   If iop=itu, the gauge field is to be updated, using the current
+*		   momentum field.
 *		   If iop=itu+1, the momentum field is to be updated, using the current
 * 		   force field, and the integration ends.
 *
-*  eps     Step size by which the force (iop<itu-3), the force field in the 
-*		   temporary update of the gauge field (iop=itu-2) or the momentum field 
+*  eps     Step size by which the force (iop<itu-3), the force field in the
+*		   temporary update of the gauge field (iop=itu-2) or the momentum field
 *		   in the update of the gauge field (iop=itu) must be multiplied. The value
 *		   of eps is not used if iop=itu-3 or iop=itu-1.
 *
-*  lvl_id  level id. If lvl_id=-1, the operation is not part of a Hessian-free 
+*  lvl_id  level id. If lvl_id=-1, the operation is not part of a Hessian-free
 *		   force-gradient step. If lvl_id>=0, the operation is part of a Hessian-free
 *		   force-gradient step of the integrator at level lvl_id.
 *
 * The forces are described by the structures returned by force_parms(iop)
-* if iop<itu (see flags/force_parms.c).
+*  if iop<itu-3 (see flags/force_parms.c).
+*
+*  On the levels ilv<nlv-1, the number of integration steps is adapted to the
+*  step size of the gauge-field update operation of the next coarser level into
+*  which the integrator is inserted. If eps is the step size of this operation
+*  and epsmax the largest absolute value of the step sizes of all gauge-field
+*  update operations on the coarser level, the integrator is applied with
+*
+*       nstep'=max{1,ceil(nstep*|eps|/epsmax)}
+*
+*  integration steps, where nstep is the value specified in the parameter data
+*  base. In particular, nstep'<=nstep and the step sizes on each level do not
+* exceed those of the integrator without this adaptation.
 *
 *******************************************************************************/
 
@@ -84,6 +98,34 @@
 static int nsmx,nmds=0,iend=1;
 static mdstep_t *mds=NULL,*mdw[3];
 
+static int tu_factor(integrator_t integrator)
+{
+   if (integrator==LPFR || integrator==BAB || integrator==ABA)
+      return 1;
+   else if (integrator==OMF2 || integrator==DAD || integrator==ADA || integrator==BABAB || integrator==ABABA)
+      return 2;
+   else if (integrator==BADAB || integrator==DABAD || integrator==ABABABA || integrator==BABABAB)
+      return 3;
+   else if (integrator==DADAD || integrator==ADADA || integrator==ABADABA || integrator==DABABAD || integrator==ABABABABA || integrator==BABABABAB)
+      return 4;
+   else if (integrator==OMF4 || integrator==BADADAB || integrator==ADABADA || integrator==BABADABAB || integrator==DABABABAD || integrator == BABABABABAB || integrator==ABABABABABA)
+      return 5;
+   else if (integrator==ADADADA || integrator==DADADAD || integrator==BADABADAB || integrator==DABADABAD || integrator==ABADADABA || integrator==ADABABADA || integrator==ABABADABABA || integrator==DABABABABAD)
+      return 6;
+   else if (integrator==DADABADAD || integrator==BADADADAB || integrator==ABADABADABA || integrator==BADABABADAB || integrator==ADABABABADA || integrator==BABADADABAB || integrator==BABABABABABABAB || integrator==ABABABABABABABA)
+      return 7;
+   else if (integrator==ADADADADA || integrator==ADABADABADA || integrator==DABADADABAD || integrator==DADABABADAD)
+      return 8;
+   else if (integrator==ADADABADADA || integrator==BADADADADAB)
+      return 9;
+   else if (integrator==ADADADADADA)
+      return 10;
+   else
+   {
+      error(1,1,"tu_factor [mdsteps.c]","Unknown integrator");
+      return 0;
+   }
+}
 
 static void set_nsmx(int nlv)
 {
@@ -97,29 +139,7 @@ static void set_nsmx(int nlv)
    for (ilv=0;ilv<nlv;ilv++)
    {
       mdp=mdint_parms(ilv);
-
-      if (mdp.integrator==LPFR || mdp.integrator==BAB || mdp.integrator==ABA)
-         ntu*=mdp.nstep;
-      else if (mdp.integrator==OMF2 || mdp.integrator==DAD || mdp.integrator==ADA || mdp.integrator==BABAB || mdp.integrator==ABABA)
-         ntu*=2*mdp.nstep;
-      else if (mdp.integrator==BADAB || mdp.integrator==DABAD || mdp.integrator==ABABABA || mdp.integrator==BABABAB)
-          ntu*=3*mdp.nstep;
-      else if (mdp.integrator==DADAD || mdp.integrator==ADADA || mdp.integrator==ABADABA || mdp.integrator==DABABAD || mdp.integrator==ABABABABA || mdp.integrator==BABABABAB)
-         ntu*=4*mdp.nstep;
-      else if (mdp.integrator==OMF4 || mdp.integrator==BADADAB || mdp.integrator==ADABADA || mdp.integrator==BABADABAB || mdp.integrator==DABABABAD || mdp.integrator == BABABABABAB || mdp.integrator==ABABABABABA)
-         ntu*=5*mdp.nstep;
-      else if (mdp.integrator==ADADADA || mdp.integrator==DADADAD || mdp.integrator==BADABADAB || mdp.integrator==DABADABAD || mdp.integrator==ABADADABA || mdp.integrator==ADABABADA || mdp.integrator==ABABADABABA || mdp.integrator==DABABABABAD)
-          ntu*=6*mdp.nstep;
-      else if (mdp.integrator==DADABADAD || mdp.integrator==BADADADAB || mdp.integrator==ABADABADABA || mdp.integrator==BADABABADAB || mdp.integrator==ADABABABADA || mdp.integrator==BABADADABAB || mdp.integrator==BABABABABABABAB || mdp.integrator==ABABABABABABABA)
-          ntu*=7*mdp.nstep;
-      else if (mdp.integrator==ADADADADA || mdp.integrator==ADABADABADA || mdp.integrator==DABADADABAD || mdp.integrator==DADABABADAD)
-          ntu*=8*mdp.nstep;
-      else if (mdp.integrator==ADADABADADA || mdp.integrator==BADADADADAB)
-          ntu*=9*mdp.nstep;
-      else if (mdp.integrator==ADADADADADA)
-          ntu*=10*mdp.nstep;
-      else
-         error(1,1,"set_nsmx [mdsteps.c]","Unknown integrator");
+      ntu*=tu_factor(mdp.integrator)*mdp.nstep;
 
       nfr=mdp.nfr;
       ifr=mdp.ifr;
@@ -161,7 +181,6 @@ static void set_steps2zero(int n,mdstep_t *s)
       s[i].iop=iend;
       s[i].eps=0.0;
       s[i].lvl_id=-1;
-      s[i].weight=1.0;
    }
 }
 
@@ -174,10 +193,9 @@ static void copy_steps(int n,double c,mdstep_t *s,mdstep_t *r, int lvl)
    {
       r[i].iop=s[i].iop;
       r[i].eps=c*s[i].eps;
-      r[i].weight=s[i].weight;
       if (lvl != 0)
-      	r[i].lvl_id=s[i].lvl_id;
-      else 
+        r[i].lvl_id=s[i].lvl_id;
+      else
         r[i].lvl_id=-1;
    }
 }
@@ -191,20 +209,19 @@ static void copy_steps_fg(int n,double c,mdstep_t *s,mdstep_t *r)
       r[i].iop=s[i].iop;
       r[i].eps=-c*s[i].eps*s[i].eps;
       r[i].lvl_id=s[i].lvl_id;
-      r[i].weight=s[i].weight;
    }
 }
 
 
-static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *ws)
+static void expand_level(int ilv,double tau,int nstep,mdstep_t *s,mdstep_t *ws)
 {
-   int nstep,nfr,*ifr;
+   int nfr,*ifr,ns;
    int itu,n,i,j;
+   mdstep_t *s0;
    double r0,r1,r2,r3,r4,eps;
    mdint_parms_t mdp;
 
    mdp=mdint_parms(ilv);
-   nstep=(int)(ceil((double)(mdp.nstep) * fabs(weight)));
    nfr=mdp.nfr;
    ifr=mdp.ifr;
 
@@ -220,8 +237,12 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
     
    eps=tau/(double)(nstep);
 
-   set_steps2zero(nsmx,s);
-   set_steps2zero(nsmx,ws);
+    ns=(2*tu_factor(mdp.integrator)*nstep+3)*iend;
+    if (ns>nsmx)
+       ns=nsmx;
+    set_steps2zero(ns,s);
+    set_steps2zero(iend,ws);
+    s0=s;
 
    for (i=0;i<nfr;i++)
    {
@@ -239,7 +260,6 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
          ws[n].iop=ifr[i];
          ws[n].eps=eps;
          ws[n].lvl_id=ilv;
-         ws[n].weight=1.0;
          n+=1;
       }
    }
@@ -254,12 +274,10 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
          (*s).iop=itu-3;
          (*s).eps=eps;
          (*s).lvl_id=-1;
-         (*s).weight=1.0;
          s+=1;
          (*s).iop=itu;
          (*s).eps=eps;
          (*s).lvl_id=-1;
-         (*s).weight=1.0*weight/nstep;
          s+=1;
          if (i<nstep)
             copy_steps(n,1.0,ws,s,0);
@@ -270,7 +288,6 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
       (*s).iop=itu-3;
       (*s).eps=0.5*eps;
       (*s).lvl_id=-1;
-      (*s).weight=1.0;
       s+=1;
    }
    else if (mdp.integrator==OMF2)
@@ -283,12 +300,10 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
           (*s).iop=itu-3;
           (*s).eps=0.5*eps;
           (*s).lvl_id=-1;
-          (*s).weight=1.0;
           s+=1;
           (*s).iop=itu;
           (*s).eps=0.5*eps;
           (*s).lvl_id=-1;
-          (*s).weight=0.5*weight/nstep;
           s+=1;
           
           copy_steps(n,1.0-2.0*r0,ws,s,0);
@@ -297,13 +312,11 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
           (*s).iop=itu-3;
           (*s).eps=0.5*eps;
           (*s).lvl_id=-1;
-          (*s).weight=1.0;
           s+=1;
 
           (*s).iop=itu;
           (*s).eps=0.5*eps;
           (*s).lvl_id=-1;
-          (*s).weight=0.5*weight/nstep;
           s+=1;
           
           if (i<nstep)
@@ -315,7 +328,6 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
       (*s).iop=itu-3;
       (*s).eps=0.5*eps;
       (*s).lvl_id=-1;
-      (*s).weight=1.0;
       s+=1;
    }
    else if (mdp.integrator==OMF4)
@@ -328,13 +340,11 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
          (*s).iop=itu-3;
          (*s).eps=r2*eps;
          (*s).lvl_id=-1;
-         (*s).weight=1.0;
          s+=1;
           
          (*s).iop=itu;
          (*s).eps=r2*eps;
          (*s).lvl_id=-1;
-         (*s).weight=r2*weight/nstep;
          s+=1;
           
          copy_steps(n,r3,ws,s,0);
@@ -343,13 +353,11 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
          (*s).iop=itu-3;
          (*s).eps=r4*eps;
          (*s).lvl_id=-1;
-         (*s).weight=1.0;
          s+=1;
           
          (*s).iop=itu;
          (*s).eps=r4*eps;
          (*s).lvl_id=-1;
-         (*s).weight=r4*weight/nstep;
          s+=1;
           
          copy_steps(n,0.5-r1-r3,ws,s,0);
@@ -358,13 +366,11 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
          (*s).iop=itu-3;
          (*s).eps=(1.0-2.0*(r2+r4))*eps;
          (*s).lvl_id=-1;
-         (*s).weight=1.0;
          s+=1;
           
          (*s).iop=itu;
          (*s).eps=(1.0-2.0*(r2+r4))*eps;
          (*s).lvl_id=-1;
-         (*s).weight=(1.0-2.0*(r2+r4))*weight/nstep;
          s+=1;
           
          copy_steps(n,0.5-r1-r3,ws,s,0);
@@ -373,13 +379,11 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
          (*s).iop=itu-3;
          (*s).eps=r4*eps;
          (*s).lvl_id=-1;
-         (*s).weight=1.0;
          s+=1;
           
          (*s).iop=itu;
          (*s).eps=r4*eps;
          (*s).lvl_id=-1;
-         (*s).weight=r4*weight/nstep;
          s+=1;
           
          copy_steps(n,r3,ws,s,0);
@@ -388,13 +392,11 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
          (*s).iop=itu-3;
          (*s).eps=r2*eps;
          (*s).lvl_id=-1;
-         (*s).weight=1.0;
          s+=1;
           
          (*s).iop=itu;
          (*s).eps=r2*eps;
          (*s).lvl_id=-1;
-         (*s).weight=r2*weight/nstep;
          s+=1;
           
          if (i<nstep)
@@ -406,7 +408,6 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
       (*s).iop=itu-3;
       (*s).eps=0.5*eps;
       (*s).lvl_id=-1;
-      (*s).weight=1.0;
       s+=1;
    }
    else
@@ -807,7 +808,6 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                (*s).iop = itu-2;
                (*s).eps = 1.0;
                (*s).lvl_id=ilv;
-               (*s).weight=1.0;
                s+=1;
                
                copy_steps(n,b[0],ws,s,1);
@@ -815,28 +815,25 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
            }
            
            for (i=1;i<=nstep;i++)
-           {   
+           {
                if (c[0]!=0)
                {
                    (*s).iop = itu-1;
                    (*s).eps = 0.0;
                    (*s).lvl_id = ilv;
-                   (*s).weight=1.0;
                    s+=1;
                }
-               else 
+               else
                {
                    (*s).iop = itu-3;
                    (*s).eps = b[0]*eps;
                    (*s).lvl_id = -1;
-                   (*s).weight=1.0;
                    s+=1;
                }
                
                (*s).iop = itu;
                (*s).eps = a[0]*eps;
                (*s).lvl_id=-1;
-               (*s).weight=a[0]*weight/nstep;
                s+=1;
                
                for (j=1;j<d;j++)
@@ -854,7 +851,6 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                        (*s).iop = itu-2;
                        (*s).eps = 1.0;
                        (*s).lvl_id = ilv;
-                       (*s).weight=1.0;
                        s+=1;
                        
                        copy_steps(n,b[j],ws,s,1);
@@ -866,22 +862,19 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                        (*s).iop = itu-1;
                        (*s).eps = 0.0;
                        (*s).lvl_id = ilv;
-                       (*s).weight=1.0;
                        s+=1;
                    }
-                   else 
+                   else
                    {
                        (*s).iop = itu-3;
                        (*s).eps = b[j]*eps;
                        (*s).lvl_id=-1;
-                       (*s).weight=1.0;
                        s+=1;
                    }
                    
                    (*s).iop = itu;
                    (*s).eps = a[j]*eps;
                    (*s).lvl_id = -1;
-                   (*s).weight=a[j]*weight/nstep;
                    s+=1;
                }
                if (d_a < d_b)
@@ -899,7 +892,6 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                        (*s).iop = itu-2;
                        (*s).eps = 1.0;
                        (*s).lvl_id = ilv;
-                       (*s).weight=1.0;
                        s+=1;
                        
                        copy_steps(n,b[d_b-1],ws,s,1);
@@ -911,15 +903,13 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                        (*s).iop = itu-1;
                        (*s).eps = 0.0;
                        (*s).lvl_id = ilv;
-                       (*s).weight=1.0;
                        s+=1;
                    }
-                   else 
+                   else
                    {
                        (*s).iop = itu-3;
                        (*s).eps = b[d_b-1]*eps;
                        (*s).lvl_id = -1;
-                       (*s).weight=1.0;
                        s+=1;
                    }
                }
@@ -930,7 +920,6 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                        (*s).iop = itu;
                        (*s).eps = a[j]*eps;
                        (*s).lvl_id = -1;
-                       (*s).weight=a[j]*weight/nstep;
                        s+=1;
                    }
                    
@@ -947,7 +936,6 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                        (*s).iop = itu-2;
                        (*s).eps = 1.0;
                        (*s).lvl_id = ilv;
-                       (*s).weight=1.0;
                        s+=1;
                        
                        copy_steps(n,b[j],ws,s,1);
@@ -959,25 +947,22 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                        (*s).iop = itu-1;
                        (*s).eps = 0.0;
                        (*s).lvl_id = ilv;
-                       (*s).weight=1.0;
                        s+=1;
                    }
-                   else 
+                   else
                    {
                        (*s).iop = itu-3;
                        (*s).eps = b[j]*eps;
                        (*s).lvl_id = -1;
-                       (*s).weight=1.0;
                        s+=1;
                    }
                }
 
-               if (d_a > 1 || d_a != d_b)               
+               if (d_a > 1 || d_a != d_b)
                {
                    (*s).iop = itu;
                    (*s).eps = a[0]*eps;
                    (*s).lvl_id = -1;
-                   (*s).weight=a[0]*weight/nstep;
                    s+=1;
                }
                
@@ -996,7 +981,6 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                        (*s).iop = itu-2;
                        (*s).eps = 1.0;
                        (*s).lvl_id = ilv;
-                       (*s).weight=1.0;
                        s+=1;
                        
                        copy_steps(n,2*b[0],ws,s,1);
@@ -1017,8 +1001,7 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                        
                        (*s).iop = itu-2;
                        (*s).eps = 1.0;
-                       (*s).lvl_id = ilv;
-                       (*s).weight=1.0;
+               (*s).lvl_id = ilv;
                        s+=1;
                        
                        copy_steps(n,b[0],ws,s,1);
@@ -1032,15 +1015,13 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                (*s).iop = itu-1;
                (*s).eps = 0.0;
                (*s).lvl_id = ilv;
-               (*s).weight=1.0;
                s+=1;
            }
-           else 
+           else
            {
                (*s).iop = itu-3;
                (*s).eps = b[0]*eps;
                (*s).lvl_id = -1;
-               (*s).weight=1.0;
                s+=1;
            }
        }
@@ -1049,7 +1030,6 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
            (*s).iop = itu;
            (*s).eps = a[0]*eps;
            (*s).lvl_id = -1;
-           (*s).weight=a[0]*weight/nstep;
            s+=1;
            
            for (i=1;i<=nstep;i++)
@@ -1067,7 +1047,6 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                    (*s).iop = itu-2;
                    (*s).eps = 1.0;
                    (*s).lvl_id = ilv;
-                   (*s).weight=1.0;
                    s+=1;
                    
                    copy_steps(n,b[0],ws,s,1);
@@ -1079,15 +1058,13 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                    (*s).iop = itu-1;
                    (*s).eps = 0.0;
                    (*s).lvl_id = ilv;
-                   (*s).weight=1.0;
                    s+=1;
                }
-               else 
+               else
                {
                    (*s).iop = itu-3;
                    (*s).eps = b[0]*eps;
                    (*s).lvl_id = -1;
-                   (*s).weight=1.0;
                    s+=1;
                }
                
@@ -1096,7 +1073,6 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                    (*s).iop = itu;
                    (*s).eps = a[j]*eps;
                    (*s).lvl_id = -1;
-                   (*s).weight=a[j]*weight/nstep;
                    s+=1;
                    
                    if (c[j] == 0)
@@ -1112,7 +1088,6 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                        (*s).iop = itu-2;
                        (*s).eps = 1.0;
                        (*s).lvl_id = ilv;
-                       (*s).weight=1.0;
                        s+=1;
                        
                        copy_steps(n,b[j],ws,s,1);
@@ -1124,15 +1099,13 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                        (*s).iop = itu-1;
                        (*s).eps = 0.0;
                        (*s).lvl_id = ilv;
-                       (*s).weight=1.0;
                        s+=1;
                    }
-                   else 
+                   else
                    {
                        (*s).iop = itu-3;
                        (*s).eps = b[j]*eps;
                        (*s).lvl_id = -1;
-                       (*s).weight=1.0;
                        s+=1;
                    }
                }
@@ -1141,7 +1114,6 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                    (*s).iop = itu;
                    (*s).eps = a[d_a-1]*eps;
                    (*s).lvl_id = -1;
-                   (*s).weight=a[d_a-1]*weight/nstep;
                    s+=1;
                }
                for (j=d-1;j>0;j--)
@@ -1161,7 +1133,6 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                            (*s).iop = itu-2;
                            (*s).eps = 1.0;
                            (*s).lvl_id = ilv;
-                           (*s).weight=1.0;
                            s+=1;
                            
                            copy_steps(n,b[j],ws,s,1);
@@ -1173,15 +1144,13 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                            (*s).iop = itu-1;
                            (*s).eps = 0.0;
                            (*s).lvl_id = ilv;
-                           (*s).weight=1.0;
                            s+=1;
                        }
-                       else 
+                       else
                        {
                            (*s).iop = itu-3;
                            (*s).eps = b[j]*eps;
                            (*s).lvl_id = -1;
-                           (*s).weight=1.0;
                            s+=1;
                        }
                    }
@@ -1189,12 +1158,11 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                    (*s).iop = itu;
                    (*s).eps = a[j]*eps;
                    (*s).lvl_id = -1;
-                   (*s).weight=a[j]*weight/nstep;
                    s+=1;
                }
 
                if (d_b > 1 || d_a != d_b)
-	       {
+           {
                    if (c[0] == 0)
                    {
                        copy_steps(n,b[0],ws,s,0);
@@ -1208,7 +1176,6 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                        (*s).iop = itu-2;
                        (*s).eps = 1.0;
                        (*s).lvl_id = ilv;
-                       (*s).weight=1.0;
                        s+=1;
                    
                        copy_steps(n,b[0],ws,s,1);
@@ -1220,15 +1187,13 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                        (*s).iop = itu-1;
                        (*s).eps = 0.0;
                        (*s).lvl_id = ilv;
-                       (*s).weight=1.0;
                        s+=1;
                    }
-                   else 
+                   else
                    {
                        (*s).iop = itu-3;
                        (*s).eps = b[0]*eps;
                        (*s).lvl_id = -1;
-                       (*s).weight=1.0;
                        s+=1;
                    }
                }
@@ -1238,7 +1203,6 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                    (*s).iop = itu;
                    (*s).eps = 2*a[0]*eps;
                    (*s).lvl_id = -1;
-                   (*s).weight=2.0*a[0]*weight/nstep;
                    s+=1;
                }
                else
@@ -1246,7 +1210,6 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
                    (*s).iop = itu;
                    (*s).eps = a[0]*eps;
                    (*s).lvl_id = -1;
-                   (*s).weight=a[0]*weight/nstep;
                    s+=1;
                }
            }
@@ -1255,6 +1218,7 @@ static void expand_level(int ilv,double tau,double weight,mdstep_t *s,mdstep_t *
        free(b);
        free(c);
    }
+   error((int)(s-s0)>=ns,1,"expand_level [mdsteps.c]","Unexpected length of the operation list");
 }
 
 
@@ -1303,6 +1267,14 @@ static void swap_steps(mdstep_t *s,mdstep_t *r)
    (*r).lvl_id=is;
 }
 
+static int is_temp_frc(mdstep_t *s)
+{
+    while ((*s).iop<(iend-4))
+       s+=1;
+
+    return ((*s).iop==(iend-3));
+}
+
 static void add_frc_steps(double c,mdstep_t *s,mdstep_t *r)
 {
     int n,m,i,j,mom_update_exists;
@@ -1322,7 +1294,7 @@ static void add_frc_steps(double c,mdstep_t *s,mdstep_t *r)
              r[j].eps+=c*s[i].eps;
              break;
           }
-          else if (r[j].iop < iend-4 && r[j].iop == s[i].iop && r[j].lvl_id == s[i].lvl_id && r[j].lvl_id >= 0 && fabs(r[j].eps-c*s[i].eps)<=1.0e-10*fabs(r[j].eps))
+          else if (r[j].iop < iend-4 && r[j].iop == s[i].iop && r[j].lvl_id == s[i].lvl_id && r[j].lvl_id >= 0 && fabs(r[j].eps-c*s[i].eps)<=1.0e-10*fabs(r[j].eps) && is_temp_frc(r+j) && is_temp_frc(s+i))
           {
               /* there are two force-gradient updates that we can merge since the temporary updates of the link field use the same step size */
               /* first, we skip all force updates for the temporary link update */
@@ -1342,8 +1314,8 @@ static void add_frc_steps(double c,mdstep_t *s,mdstep_t *r)
                   r[j].eps+=c*s[i].eps;
                   i+=1; j+=1;
               }
-              /* we are now done with merging the two force-gradient updates. The current operation s[i] is performing the momentum update 
-	       * + restoring the link field. This is already in r so that we can skip this operation. */
+              /* we are now done with merging the two force-gradient updates. The current operation s[i] is performing the momentum update
+           * + restoring the link field. This is already in r so that we can skip this operation. */
               break;
           }
        }
@@ -1357,7 +1329,7 @@ static void add_frc_steps(double c,mdstep_t *s,mdstep_t *r)
        }
     }
 
-    /* the next for loop searches for the momentum update operation (itu-3) and makes it the first operation in r */	
+    /* the next for loop searches for the momentum update operation (itu-3) and makes it the first operation in r */
     for (j=m-1;j>=0;j--)
     {
         if (r[j].iop == iend-4)
@@ -1372,58 +1344,69 @@ static void add_frc_steps(double c,mdstep_t *s,mdstep_t *r)
                 break;
         }
     }
-	
+    
     if (mom_update_exists == 1)
     {
-	    /* sort the operations so that 
-     	  	1) force-updates that do not belong to force-gradient updates
-	 	2) momentum update (itu-3) 
-   		3) force-gradient updates */
-	    for (j=m-1;j>0;j--)
-	    {
-	        if (r[j].iop == iend-4)
-		   /* all force updates that do not belong to a force-gradient update are in front of the momentum
-      			update. We can stop sorting. */
-	            break;
-	        else if (r[j].iop < iend-4 && r[j].lvl_id == -1)
-	        {
-		    /* we found a force update that has to appear in front of the momentum update. Thus we swap the 
-      			present operation with its predecessor until it has been swapped with the momentum update */
-	            i = 1;
-	            while (j-i >= 0)
-	            {
-	                swap_steps(r+j-i+1,r+j-i);
-	                if (r[j-i+1].iop == iend-4)
-	                {
-	                        j+=1;
-	                        break;
-	                }
-	                i+=1;
-	            }
-	        }
-	    }
+        /* sort the operations so that
+            1) force-updates that do not belong to force-gradient updates
+        2) momentum update (itu-3)
+        3) force-gradient updates */
+        for (j=m-1;j>0;j--)
+        {
+            if (r[j].iop == iend-4)
+           /* all force updates that do not belong to a force-gradient update are in front of the momentum
+                update. We can stop sorting. */
+                break;
+            else if (r[j].iop < iend-4 && r[j].lvl_id == -1)
+            {
+            /* we found a force update that has to appear in front of the momentum update. Thus we swap the
+                present operation with its predecessor until it has been swapped with the momentum update */
+                i = 1;
+                while (j-i >= 0)
+                {
+                    swap_steps(r+j-i+1,r+j-i);
+                    if (r[j-i+1].iop == iend-4)
+                    {
+                            j+=1;
+                            break;
+                    }
+                    i+=1;
+                }
+            }
+        }
     }
 }
 
 
-static void insert_level(int ilv,mdstep_t *s1,mdstep_t *s2,mdstep_t *s,mdstep_t *r)
+static void insert_level(int ilv, mdstep_t *s1,mdstep_t *ws, mdstep_t *s2,mdstep_t *r)
 {
-   int itu,nfrc,nall;
-   double eps,weight;
+   int itu,nfrc,nall,nstep,k;
+   double eps,espmax;
+   mdint_parms_t = mdp;
 
    set_steps2zero(nsmx,r);
 
    itu=iend-1;
-
-   add_frc_steps(1.0,s,r);
-   s+=nfrc_steps(s);
-
-   while ((*s).iop==itu)
+   mdp=mdint_parms(ilv);
+   epsmax=0.0;
+    
+   for (k=0;s2[k].iop<iend;k++)
    {
-      eps=(*s).eps;
-      weight=(*s).weight;
+      if ((s2[k].iop==itu)&&(fabs(s2[k].eps)>epsmax))
+          epsmax=fabs(s2[k].eps);
+   }
+
+   add_frc_steps(1.0,s2,r);
+   s2+=nfrc_steps(s2);
+
+   while ((*s2).iop==itu)
+   {
+      eps=(*s2).eps;
+      nstep=(int)(ceil((double)(mdp.nstep)*fabs(eps)/epsmax-1.0e-10));
+      if (nstep<1)
+          nstep=1;
        
-      expand_level(ilv,1.0,weight,mdw[1],mdw[2]);
+      expand_level(ilv,1.0,nstep,s1,ws);
       nfrc=nfrc_steps(s1);
       nall=nall_steps(s1+nfrc);
        
@@ -1432,9 +1415,9 @@ static void insert_level(int ilv,mdstep_t *s1,mdstep_t *s2,mdstep_t *s,mdstep_t 
       copy_steps(nall,eps,s1+nfrc,r,1);
       r+=nall-nfrc;
 
-      s+=1;
-      add_frc_steps(1.0,s,r);
-      s+=nfrc_steps(s);
+      s2+=1;
+      add_frc_steps(1.0,s2,r);
+      s2+=nfrc_steps(s2);
    }
 }
 
@@ -1469,12 +1452,13 @@ void set_mdsteps(void)
    set_nlv(&nlv,&tau);
    set_nsmx(nlv);
    alloc_mds();
-   expand_level(nlv-1,tau,1.0,mds,mdw[0]);
+   expand_level(nlv-1,tau,mdint_parms(nlv-1),mds,mdw[0]);
 
    for (ilv=(nlv-2);ilv>=0;ilv--)
    {
       n=nall_steps(mds);
       copy_steps(n,1.0,mds,mdw[0],1);
+      set_steps2zero(1,mdw[0]+n);
       insert_level(ilv,mdw[1],mdw[2],mdw[0],mds);
    }
 
@@ -1501,15 +1485,15 @@ static void print_ops(void)
    t=0.0;
 
    for (i=0;i<nmds;i++)
-   {  
+   {
       if (mds[i].iop<itu-3)
-      { 
+      {
           if (mds[i].lvl_id==-1)
           {
               printf("TP: force %2d, eps = % .2e, t = %.2e\n",
                    mds[i].iop,mds[i].eps,t);
           }
-          else 
+          else
           {
               printf("FG: force %2d, level = %2d, eps = % .2e, t= %.2e\n",
                    mds[i].iop,mds[i].lvl_id,mds[i].eps,t);
@@ -1564,7 +1548,7 @@ static void print_times(double tau)
       {
          if (mds[j].iop==iend-3)
          {
-             COUNT_FG_FORCES = 1; /* upcoming force updates with lvl_id > 0 are time steps of size b[j]*eps */    
+             COUNT_FG_FORCES = 1; /* upcoming force updates with lvl_id > 0 are time steps of size b[j]*eps */
          }
          else if (mds[j].iop==iend-2)
          {
@@ -1588,9 +1572,9 @@ static void print_times(double tau)
    seps=0.0;
    for (j=0;j<nmds;j++)
    {
-	if (mds[j].iop==iend-1)
+    if (mds[j].iop==iend-1)
         {
-  	    seps+=mds[j].eps;		
+        seps+=mds[j].eps;
         }
    }
    seps/=tau;

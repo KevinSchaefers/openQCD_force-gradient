@@ -24,9 +24,11 @@ similar to the investigations made in the aforementioned paper by Omelyan, Mrygl
 For nested integrators, the optimization of the degrees of freedoms will most likely result in 
 different coefficients and is part of future research.
 
-Moreover, the version performs a re-weighting of multirate factors (nsteps) except for the coarsest 
-level. The re-weighting technique makes sure that the integrators on the finer levels are employed 
-using approximately the same step size.
+Moreover, the version performs a re-weighting of the multirate factors (nsteps) on all levels
+except for the coarsest level. The value of nsteps specified in the input parameter file is used
+within the largest link updates of the next coarser level, while shorter link updates are resolved
+with proportionally fewer steps, so that the integrators on the finer levels are employed using
+approximately the same step size.
 
 
 CHANGES TO THE VERSION 2.4
@@ -59,18 +61,17 @@ has been introduced for this particular integrator in <https://doi.org/10.48550/
 and a nested integrator based on this Hessian-free force-gradient integrator has already been applied 
 to the two-dimensional Schwinger model, see <https://doi.org/10.4208/cicp.OA-2016-0048>.
 
-Due to the re-weighting of the multirate factors, you may have to increase the nsteps parameter on the 
-finer levels to achieve the same accuracy. You can determine the necessary change as follows:
-Consider an integrator of level l+1 that has integrator coefficients a_j. Then, for level l, you have
-to update nsteps so that 
-ceil( nsteps_new * max_j abs(a_j) ) >= nsteps_old
-is satisfied. Then, the integrator should achieve approximately the same acceptance probability as for 
-openQCD v2.4 while demanding less force evaluations per trajectory. 
-Remark: If the integrator on level l+1 is a position version (starting with a link update), then one must
-also consider abs(2 * a_1) for determining the updated nsteps as the last link update (A) of a time step 
-is linked to the first link update (A) of the proceeding time step, resulting in step size 2*a_1*eps.
-Note: for nsteps = 1, the re-weighting does not apply so that the integrator remains unchanged.
-
+The input parameter files do not need to be changed. On all levels except for the coarsest
+level, the integrator is applied with
+nsteps' = max{1, ceil( nsteps * abs(eps) / epsmax )}
+time steps within each link update (A) of the next coarser level, where eps is the step size of
+this link update, epsmax is the largest absolute step size of all link updates of the next coarser
+level, and nsteps is the value specified in the input parameter file. Hence, nsteps' <= nsteps,
+the step sizes on each level never exceed those of the integrator without re-weighting, and the
+number of force evaluations per trajectory does not increase. For the largest link updates of the
+next coarser level and for nsteps = 1, the integrator remains unchanged. Since shorter link updates
+of the coarser level are no longer resolved with the full number of steps, the energy violation
+may be slightly larger than without re-weighting.
 
 LATTICE THEORY
 
