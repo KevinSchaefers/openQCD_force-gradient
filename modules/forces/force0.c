@@ -21,9 +21,11 @@
 *   void force0(double c)
 *     Computes the force deriving from the gauge action, including the
 *     prefactor 1/g0^2, multiplies the calculated force by c and assigns
-*     the result to the MD force field. The coupling g0 and the other
-*     parameters of the gauge action are retrieved from the parameter
-*     data base.
+*     the result to the MD force field. The force variables on the
+*     exterior boundaries of the local lattice are set to zero before the
+*     force is computed, while the force field on the local lattice is not
+*     reset. The coupling g0 and the other parameters of the gauge action 
+*     are retrieved from the parameter data base.
 *
 *   qflt action0(int icom)
 *     Computes the local part of the gauge action including the prefactor
@@ -41,7 +43,8 @@
 * mdflds() (see mdflds/mdflds.c).
 *
 * On the links in the local lattice where the static link variables reside,
-* the programs plaq_frc() and force0() set the force field to zero.
+* the programs plaq_frc() sets the force field to zero, while force0() leaves
+* the force field on these links unchanged.
 *
 * The programs in this module assume that the simulation parameters have
 * been entered to the parameter data base and that the geometry arrays are
@@ -566,6 +569,7 @@ void force0(double c)
    udb=udfld();
    mdfs=mdflds();
    fdb=(*mdfs).frc;
+   bnd_frc2zero();
 
    lat=lat_parms();
 
