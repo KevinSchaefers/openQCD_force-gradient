@@ -101,6 +101,7 @@ static void print_force_step(mdstep_t *s,double wdt)
 static void mdint(double *mu)
 {
    int nop,itu,iop;
+   int fg_shift=0;
    int status[NSTD_STATUS];
    double eps;
 #ifdef MDINT_DBG
@@ -138,19 +139,19 @@ static void mdint(double *mu)
             set_sw_parms(sea_quark_mass(fp.im0));
 
             if (fp.force==FRF_TM1)
-               force1(mu[fp.imu[0]],fp.ipf,fp.isp[0],fp.icr[0],
+               force1(mu[fp.imu[0]],fp.ipf,fp.isp[0],(fg_shift ? 0 : fp.icr[0]),
                       eps,status);
             else if (fp.force==FRF_TM1_EO)
-               force4(mu[fp.imu[0]],fp.ipf,0,fp.isp[0],fp.icr[0],
+               force4(mu[fp.imu[0]],fp.ipf,0,fp.isp[0],(fg_shift ? 0 : fp.icr[0]),
                       eps,status);
             else if (fp.force==FRF_TM1_EO_SDET)
-               force4(mu[fp.imu[0]],fp.ipf,1,fp.isp[0],fp.icr[0],
+               force4(mu[fp.imu[0]],fp.ipf,1,fp.isp[0],(fg_shift ? 0 : fp.icr[0]),
                       eps,status);
             else if (fp.force==FRF_TM2)
-               force2(mu[fp.imu[0]],mu[fp.imu[1]],fp.ipf,fp.isp[0],fp.icr[0],
+               force2(mu[fp.imu[0]],mu[fp.imu[1]],fp.ipf,fp.isp[0],(fg_shift ? 0 : fp.icr[0]),
                       eps,status);
             else if (fp.force==FRF_TM2_EO)
-               force5(mu[fp.imu[0]],mu[fp.imu[1]],fp.ipf,fp.isp[0],fp.icr[0],
+               force5(mu[fp.imu[0]],mu[fp.imu[1]],fp.ipf,fp.isp[0],(fg_shift ? 0 : fp.icr[0]),
                       eps,status);
             else if (fp.force==FRF_RAT)
                force3(fp.irat,fp.ipf,0,fp.isp[0],
@@ -190,9 +191,11 @@ static void mdint(double *mu)
           assign_ud2ud(4*VOLUME_TRD,2,udfld(),ud_tmp[0]);
           fg_update_ud(eps);
           set_frc2zero();
+		  fg_shift=1;
       }
       else if (iop==itu-1)
       {
+		  fg_shift=0;
           update_mom();
           set_frc2zero();
           assign_ud2ud(4*VOLUME_TRD,2,ud_tmp[0],udfld());
