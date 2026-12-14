@@ -24,7 +24,9 @@
 * workspace programs, to be able to run a simulation. The numbers of
 * fields determined are:
 *
-*  nwud     Double-precision gauge fields.
+*  nwud     Double-precision gauge fields. This number includes the field
+*           that the MD integrator (see update/mdint.c) reserves for the 
+*           temporary gauge field of the Hessian-free force-gradient updates.
 *
 *  nwfd     Double-precision force fields.
 *
@@ -237,12 +239,12 @@ void smd_wsize(int *nwud,int *nwfd,int *nws,int *nwv,int *nwvd)
 
    if (smd.iacc)
    {
-      (*nwud)=1;
+      (*nwud)=2;
       (*nwfd)=1;
    }
    else
    {
-      (*nwud)=0;
+      (*nwud)=1;
       (*nwfd)=0;
    }
 
