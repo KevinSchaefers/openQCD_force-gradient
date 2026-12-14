@@ -54,7 +54,7 @@
 #include "global.h"
 #include "su3fcts.h"
 #include "uflds.h"
-su3_dble **ud_tmp=NULL;    /* temporary link field for Hessian-free force-gradient integrator */
+static su3_dble **ud_tmp=NULL;    /* temporary link field for Hessian-free force-gradient integrator */
 
 
 #ifdef MDINT_DBG
