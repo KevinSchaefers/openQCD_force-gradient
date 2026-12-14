@@ -1381,8 +1381,8 @@ static void add_frc_steps(double c,mdstep_t *s,mdstep_t *r)
 static void insert_level(int ilv, mdstep_t *s1,mdstep_t *ws, mdstep_t *s2,mdstep_t *r)
 {
    int itu,nfrc,nall,nstep,k;
-   double eps,espmax;
-   mdint_parms_t = mdp;
+   double eps,epsmax;
+   mdint_parms_t mdp;
 
    set_steps2zero(nsmx,r);
 
@@ -1451,8 +1451,8 @@ void set_mdsteps(void)
 
    set_nlv(&nlv,&tau);
    set_nsmx(nlv);
-   alloc_mds();
-   expand_level(nlv-1,tau,mdint_parms(nlv-1),mds,mdw[0]);
+   alloc_mds();xs
+   expand_level(nlv-1,tau,mdint_parms(nlv-1).nstep,mds,mdw[0]);
 
    for (ilv=(nlv-2);ilv>=0;ilv--)
    {
