@@ -590,6 +590,7 @@ int main(int argc,char *argv[])
       atot=qact0.q[0]+qact1.q[0];
       datot=0.0;
 
+      set_frc2zero();
       force0(1.0);
       assign_alg2alg(4*VOLUME_TRD,2,(*mdfs).frc,wfd[0]);
       nrm0=unorm_alg(4*VOLUME_TRD,3,wfd[0]);
