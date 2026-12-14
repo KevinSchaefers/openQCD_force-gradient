@@ -41,6 +41,7 @@ static qflt dSdt(double c)
    mdfs=mdflds();
    check_active((*mdfs).mom);
 
+   set_frc2zero();
    force0(c);
    check_active((*mdfs).frc);
 
@@ -59,10 +60,12 @@ static double chk_chs(double c)
    mdfs=mdflds();
 
    random_ud();
+   set_frc2zero();
    force0(c);
    assign_alg2alg(4*VOLUME_TRD,2,(*mdfs).frc,wfd[0]);
 
    set_ud_phase();
+   set_frc2zero();
    force0(c);
    muladd_assign_alg(4*VOLUME_TRD,2,-1.0,(*mdfs).frc,wfd[0]);
    rqsm=norm_square_alg(4*VOLUME_TRD,3,wfd[0]);

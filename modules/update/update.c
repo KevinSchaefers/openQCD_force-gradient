@@ -21,6 +21,13 @@
 *     variables are updated and the molecular-dynamics time is advanced by
 *     eps.
 *
+*   void fg_update_ud(double eps)
+*     Replaces the gauge field variables ud by exp(eps*frc)*ud, where frc
+*     is the current force field. Only the active link variables are updated.
+*     The molecular-dynamics time is not advanced, since the program is used
+*     for the temporary update of the gauge field in the Hessian-free 
+*     force-gradient updates.
+*
 *   void start_dfl_upd(void)
 *     Starts (or restarts) the deflation-subspace update cycle (see the
 *     notes).
@@ -29,7 +36,7 @@
 *     Reads the molecular-dynamics time and updates the deflation subspace
 *     if an update is due according to the chosen update scheme.
 *
-* The programs update_mom() and update_ud() act on the global fields, i.e.
+* The programs update_mom(), update_ud(), and fg_update_ud() act on the global fields, i.e.
 * the gauge, momentum and force fields that can be accessed through udfld()
 * [uflds/uflds.c] and mdflds() [mdflds/mdflds.c], respectively.
 *
@@ -225,7 +232,6 @@ void fg_update_ud(double eps)
       }
    }
 
-   /* step_mdtime(eps); muss vielleicht weg? */ 
    set_flags(UPDATED_UD);
 }
 

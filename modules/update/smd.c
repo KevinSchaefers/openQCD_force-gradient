@@ -3,7 +3,7 @@
 *
 * File smd.c
 *
-* Copyright (C) 2017, 2018, 2020, 2022 Martin Luescher
+* Copyright (C) 2017, 2018, 2020, 2022, 2026 Martin Luescher
 *
 * This software is distributed under the terms of the GNU General Public
 * License (GPL)
@@ -428,10 +428,6 @@ int run_smd(qflt *act0,qflt *act1)
    mold=reserve_wfd(1);
    uold=reserve_wud(1);
 
-   mdfs=mdflds();
-   mom=(*mdfs).mom;
-   assign_alg2alg(4*VOLUME_TRD,2,mom,mold[0]);
-
    unset_ud_phase();
    udb=udfld();
    assign_ud2ud(4*VOLUME_TRD,2,udb,uold[0]);
@@ -439,6 +435,11 @@ int run_smd(qflt *act0,qflt *act1)
       cm3x3_assign(3,udb+4*VOLUME+7*(BNDRY/4),ubnd);
 
    rotate_flds();
+
+   mdfs=mdflds();
+   mom=(*mdfs).mom;
+   assign_alg2alg(4*VOLUME_TRD,2,mom,mold[0]);
+
    smd_action(act0);
    run_mdint();
    smd_action(act1);

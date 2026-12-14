@@ -443,6 +443,7 @@ int main(int argc,char *argv[])
    error(ie!=0,1,"main [check1.c]",
          "Force vanishes on an incorrect subset of links");
    assign_alg2alg(4*VOLUME,0,(*mdfs).frc,fsv[0]);
+   set_frc2zero();
    force0(1.0);
    ie=check_bnd_fld((*mdfs).frc);
    error(ie!=0,1,"main [check1.c]",
