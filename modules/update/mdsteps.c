@@ -44,20 +44,29 @@
 * An elementary update step is described by a structure of type mdstep_t
 * with the following elements:
 *
-*  iop     Operation index (0<=iop<=itu+1=iend). If iop<itu, the force number
-*          iop is to be computed and to be assigned (gauge force) or added
-*          (fermion forces) to the force field. If iop=itu, the momentum
-*          and subsequently the gauge field are to be updated, using the
-*          current force field. If iop=itu+1, the momentum field is to be
-*          updated, using the current force, and the integration ends.
+*  iop     Operation index (0<=iop<=itu+1=iend). If iop<itu-3, the force number
+*          iop is to be computed and to be added to the force field.
+*		   If iop=itu-3, the momentum field is to be updated, using the current
+*		   force field, and the force field is set to zero.
+*		   If iop=itu-2, a copy of the gauge field is saved, the gauge field is
+*		   replaced by exp(eps*frc)*ud, where frc is the current force field, 
+*		   and the force field is set to zero.
+*		   If iop=itu-1, the momentum field is to be updated, using the current
+*		   force field, the force field is set to zero, and the saved gauge field
+*		   is restored.
+*		   If iop=itu, the gauge field is to be updated, using the current 
+*		   momentum field. 
+*		   If iop=itu+1, the momentum field is to be updated, using the current
+* 		   force field, and the integration ends.
 *
-*  eps     Step size by which the force (iop<itu) or the momentum field
-*          in the update of the gauge field must be multiplied.
+*  eps     Step size by which the force (iop<itu-3), the force field in the 
+*		   temporary update of the gauge field (iop=itu-2) or the momentum field 
+*		   in the update of the gauge field (iop=itu) must be multiplied. The value
+*		   of eps is not used if iop=itu-3 or iop=itu-1.
 *
-*  lvl_id  level id. If lvl_id = 0, the force updates are just usual force 
-*          updates without force-gradient step. If lvl_id > 0, the lvl_id 
-*          is equal to ilv and the respective force update is part of a 
-*          force-gradient step.
+*  lvl_id  level id. If lvl_id=-1, the operation is not part of a Hessian-free 
+*		   force-gradient step. If lvl_id>=0, the operation is part of a Hessian-free
+*		   force-gradient step of the integrator at level lvl_id.
 *
 * The forces are described by the structures returned by force_parms(iop)
 * if iop<itu (see flags/force_parms.c).
@@ -67,6 +76,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include "mpi.h"
 #include "utils.h"
 #include "flags.h"
@@ -1253,7 +1263,7 @@ static void add_frc_steps(double c,mdstep_t *s,mdstep_t *r)
              r[j].eps+=c*s[i].eps;
              break;
           }
-          else if (r[j].iop < iend-4 && r[j].iop == s[i].iop && r[j].lvl_id == s[i].lvl_id && r[j].lvl_id >= 0 && r[j].eps == c*s[i].eps)
+          else if (r[j].iop < iend-4 && r[j].iop == s[i].iop && r[j].lvl_id == s[i].lvl_id && r[j].lvl_id >= 0 && fabs(r[j].eps-c*s[i].eps)<=1.0e-10*fabs(r[j].eps))
           {
               /* there are two force-gradient updates that we can merge since the temporary updates of the link field use the same step size */
               /* first, we skip all force updates for the temporary link update */
